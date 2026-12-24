@@ -1,0 +1,4 @@
+bin/
+obj/
+# The published app and everything it stores (speech model, history, dictionary).
+app/

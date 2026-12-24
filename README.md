@@ -5,6 +5,8 @@ Hold a key, speak, and cleaned-up text is typed into whatever app has focus.
 All speech-to-text runs on your Mac, so audio never leaves the device.
 Inspired by Wispr Flow, built from scratch in Swift.
 
+On Windows, use the port in [`windows/`](windows/README.md).
+
 ## Requirements
 
 - An Apple Silicon Mac running macOS 26 or newer.
