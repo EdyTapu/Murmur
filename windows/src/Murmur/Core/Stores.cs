@@ -80,7 +80,7 @@ public static class JsonFile
     }
 }
 
-public enum HotkeyChoice { RightCtrl, RightAlt, CapsLock }
+public enum HotkeyChoice { LeftAlt, RightCtrl, RightAlt, CapsLock }
 
 public enum CleanupLevel { None, Light }
 
@@ -88,7 +88,7 @@ public enum HistoryRetention { Forever, Day, Never }
 
 public sealed class Settings
 {
-    public HotkeyChoice Hotkey { get; set; } = HotkeyChoice.RightCtrl;
+    public HotkeyChoice Hotkey { get; set; } = HotkeyChoice.LeftAlt;
     /// Empty means the Windows default input device.
     public string MicDeviceId { get; set; } = "";
     public CleanupLevel CleanupLevel { get; set; } = CleanupLevel.Light;
@@ -107,9 +107,10 @@ public sealed class Settings
 
     public static string Label(HotkeyChoice key) => key switch
     {
+        HotkeyChoice.RightCtrl => "Right Ctrl",
         HotkeyChoice.RightAlt => "Right Alt",
         HotkeyChoice.CapsLock => "Caps Lock",
-        _ => "Right Ctrl",
+        _ => "Left Alt",
     };
 }
 
@@ -153,7 +154,21 @@ public sealed class DictionaryStore
     public List<DictionaryTerm> Terms => model.Terms;
     public List<Snippet> Snippets => model.Snippets;
 
+    /// A fix was learned from the user's typing.
+    public event Action? Changed;
+
     public void Save() => JsonFile.Write(path, model);
+
+    /// Record a fix the user made by hand: `heard` now always becomes `corrected`.
+    public void Learn(string heard, string corrected)
+    {
+        foreach (var term in Terms)
+            term.Aliases.RemoveAll(alias => string.Equals(alias, heard, StringComparison.OrdinalIgnoreCase));
+        if (Terms.Find(term => term.Canonical == corrected) is { } known) known.Aliases.Add(heard);
+        else Terms.Add(new DictionaryTerm { Canonical = corrected, Aliases = [heard] });
+        Save();
+        Changed?.Invoke();
+    }
 
     /// Snippets match the whole utterance; dictionary aliases are replaced inside it.
     public static string Apply(string text, IEnumerable<DictionaryTerm> terms, IEnumerable<Snippet> snippets)

@@ -153,6 +153,32 @@ public static class InsertionEngine
         }
     }
 
+    /// Reads the text of the field that has focus at the first call. It gives null
+    /// where the text cannot be read (terminals, games). Call it off the UI thread.
+    public static Func<string?> FocusedTextReader()
+    {
+        AutomationElement? field = null;
+        return () =>
+        {
+            try
+            {
+                field ??= AutomationElement.FocusedElement;
+                string? text = null;
+                // A document's "value" can be something else (a web page's address), so its text comes first.
+                if (field.TryGetCurrentPattern(TextPattern.Pattern, out var document))
+                    text = ((TextPattern)document).DocumentRange.GetText(200_000);
+                else if (field.TryGetCurrentPattern(ValuePattern.Pattern, out var value))
+                    text = ((ValuePattern)value).Current.Value;
+                // Rich text boxes report a line break as a lone carriage return.
+                return text?.Replace("\r\n", "\n").Replace('\r', '\n');
+            }
+            catch (Exception)
+            {
+                return null;  // the same many failures as the password check below
+            }
+        };
+    }
+
     /// Asked over UI Automation, off the UI thread and with a time limit: some apps answer slowly.
     public static async Task<bool> FocusIsPasswordFieldAsync()
     {

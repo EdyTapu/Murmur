@@ -46,6 +46,7 @@ public partial class MainWindow : Window
             RefreshHome();
             RefreshHistory(this, EventArgs.Empty);
         };
+        controller.Dictionary.Changed += RefreshDictionary;
         LoadSettings();
         RefreshDictionary();
         RefreshHistory(this, EventArgs.Empty);

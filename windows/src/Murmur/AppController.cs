@@ -11,6 +11,11 @@ public sealed class AppController
 {
     /// A hold shorter than this is a tap, which switches to hands-free.
     private const double TapSeconds = 0.35;
+    /// A key that apps share (Left Alt) starts a dictation only once it has been
+    /// held alone this long. A shortcut such as Alt+Tab is over well before that.
+    private const double SharedHoldSeconds = 0.25;
+    /// Hands-free with nothing said for this long was most likely a stray tap.
+    private const double NoVoiceSeconds = 8;
     /// Hard cap on one dictation.
     private const double MaxSessionSeconds = 600;
     /// The live preview re-transcribes this much recent audio, which keeps it
@@ -32,6 +37,11 @@ public sealed class AppController
     private readonly OutputMuter muter = new();
     private readonly Hud hud = new();
     private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer sharedHold = new() { Interval = TimeSpan.FromSeconds(SharedHoldSeconds) };
+    private readonly CorrectionWatcher corrections = new();
+    /// What the dictation key press in progress is for.
+    private enum Press { None, Pending, Holding, Stopping }
+    private Press press;
     private bool handsFree;
     private long keyDownAt;
     private DateTime startedAt;
@@ -43,8 +53,11 @@ public sealed class AppController
         // Timed on the hook thread, so a busy UI thread cannot turn a tap into a hold.
         hotkey.KeyDown += () => { var at = Environment.TickCount64; ui.BeginInvoke(() => HotkeyDown(at)); };
         hotkey.KeyUp += () => { var at = Environment.TickCount64; ui.BeginInvoke(() => HotkeyUp(at)); };
+        hotkey.Chord += () => ui.BeginInvoke(HotkeyChord);
         hotkey.Use(Settings.Hotkey);
         watch.Tick += (_, _) => Watch();
+        sharedHold.Tick += (_, _) => SharedHoldElapsed();
+        corrections.Learned += learned => ui.BeginInvoke(() => Learn(learned));
         Transcriber.StateChanged += _ => ui.BeginInvoke(() => Changed?.Invoke());
         _ = Transcriber.LoadAsync();
         // The first UI Automation call is slow; make it now rather than on the first dictation.
@@ -62,6 +75,7 @@ public sealed class AppController
     /// Undo anything that must not outlive the app (a muted output).
     public void Shutdown()
     {
+        corrections.Stop();
         recorder.Stop();
         muter.Restore();
         hotkey.Dispose();
@@ -90,27 +104,70 @@ public sealed class AppController
 
     private void HotkeyDown(long at)
     {
+        keyDownAt = at;
+        press = Press.None;
         if (Phase == DictationPhase.Idle)
         {
-            keyDownAt = at;
-            Begin(handsFree: false);
+            if (hotkey.IsShared)
+            {
+                // Wait and see: this may be the start of a shortcut.
+                press = Press.Pending;
+                sharedHold.Start();
+            }
+            else
+            {
+                press = Press.Holding;
+                Begin(handsFree: false);
+            }
         }
         else if (Phase == DictationPhase.Recording && handsFree)
         {
-            // A press while hands-free stops it.
-            keyDownAt = 0;
-            Finish();
+            // A press while hands-free stops it. A shared key waits for its release,
+            // when it is known that the press was not a shortcut.
+            if (hotkey.IsShared) press = Press.Stopping;
+            else Finish();
         }
+    }
+
+    /// The shared key has been held alone long enough: it is a dictation.
+    private void SharedHoldElapsed()
+    {
+        sharedHold.Stop();
+        if (press != Press.Pending) return;
+        press = Press.Holding;
+        Begin(handsFree: false);
+    }
+
+    /// Another key or a mouse button joined the shared key: a shortcut, not a dictation.
+    private void HotkeyChord()
+    {
+        sharedHold.Stop();
+        // Once the user is talking, a click or a key (to choose where the text goes) is part of dictating.
+        if (press == Press.Holding && Phase == DictationPhase.Recording && recorder.HasDetectedVoice) return;
+        if (press == Press.Holding) Cancel();
+        press = Press.None;
     }
 
     private void HotkeyUp(long at)
     {
-        if (Phase != DictationPhase.Recording || handsFree || keyDownAt == 0) return;
-        var held = (at - keyDownAt) / 1000.0;
-        keyDownAt = 0;
-        // A quick tap switches to hands-free: it stops on the next press or on silence.
-        if (held < TapSeconds) handsFree = true;
-        else Finish();
+        sharedHold.Stop();
+        var released = press;
+        press = Press.None;
+        if (released == Press.Pending)
+        {
+            // Released before the hold time: a tap.
+            Begin(handsFree: true);
+        }
+        else if (released == Press.Stopping)
+        {
+            Finish();
+        }
+        else if (released == Press.Holding && Phase == DictationPhase.Recording && !handsFree)
+        {
+            // A quick tap switches to hands-free: it stops on the next press or on silence.
+            if (!hotkey.IsShared && (at - keyDownAt) / 1000.0 < TapSeconds) handsFree = true;
+            else Finish();
+        }
     }
 
     public void ToggleHandsFree()
@@ -123,6 +180,8 @@ public sealed class AppController
 
     private void Begin(bool handsFree)
     {
+        // What the last dictation's field taught us is learned before this one is cleaned.
+        corrections.Stop();
         if (!IsReady)
         {
             hud.ShowResult(false, Transcriber.State.Phase == ModelPhase.Failed
@@ -172,8 +231,9 @@ public sealed class AppController
         // Text lands wherever the user is when they stop, so the bar follows them.
         hud.TargetApp = InsertionEngine.CaptureContext().AppName;
         if (elapsed > 2 && !recorder.HasSignal) hud.PartialText = "No sound from the microphone";
-        var quiet = handsFree && Settings.SilenceAutoStop && recorder.HasDetectedVoice
-            && recorder.SecondsSinceLastVoice > Settings.SilenceSeconds;
+        var quiet = handsFree && Settings.SilenceAutoStop && (recorder.HasDetectedVoice
+            ? recorder.SecondsSinceLastVoice > Settings.SilenceSeconds
+            : elapsed > NoVoiceSeconds);
         if (quiet || elapsed > MaxSessionSeconds) Finish();
     }
 
@@ -205,6 +265,20 @@ public sealed class AppController
         var samples = recorder.Stop();
         Changed?.Invoke();
         _ = ProcessAsync(samples);
+    }
+
+    /// Drop the recording: the key press turned out to be a shortcut.
+    private void Cancel()
+    {
+        if (Phase != DictationPhase.Recording) return;
+        preview?.Cancel();
+        watch.Stop();
+        muter.Restore();
+        recorder.Stop();
+        hud.HideNow();
+        Log.Info("Recording dropped: the key press was a shortcut");
+        Phase = DictationPhase.Idle;
+        Changed?.Invoke();
     }
 
     /// Transcribe a recording and type it into the focused window, exactly as a
@@ -268,6 +342,9 @@ public sealed class AppController
                 return;
             }
 
+            // A shared key that is still down would turn the paste into Ctrl+Alt+V.
+            for (var waited = 0; hotkey.IsShared && hotkey.IsHeld && waited < 3000; waited += 20) await Task.Delay(20);
+
             // Captured now, not at key-down: the text goes where the user is when they stop.
             var context = InsertionEngine.CaptureContext();
             var outcome = await InsertionEngine.InsertAsync(text, context);
@@ -278,6 +355,7 @@ public sealed class AppController
 
             if (outcome.Success)
             {
+                corrections.Watch(text, InsertionEngine.FocusedTextReader());
                 if (Settings.SoundFeedback) Sounds.PlayDone();
                 var flat = text.Replace('\n', ' ').Trim();
                 hud.ShowResult(true, flat.Length > 60 ? "…" + flat[^57..] : flat);
@@ -303,5 +381,18 @@ public sealed class AppController
             Phase = DictationPhase.Idle;
             Changed?.Invoke();
         }
+    }
+
+    /// The user retyped words of the last dictation: remember the right spelling.
+    private void Learn(List<Correction> learned)
+    {
+        foreach (var fix in learned)
+        {
+            Dictionary.Learn(fix.Heard, fix.Corrected);
+            Log.Info($"Learned {fix.Heard} → {fix.Corrected}");
+        }
+        // The bar belongs to the dictation while one is running.
+        if (Phase == DictationPhase.Idle)
+            hud.ShowResult(true, "Learned " + string.Join(", ", learned.Select(fix => fix.Corrected)), 2.2);
     }
 }

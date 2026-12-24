@@ -560,7 +560,7 @@
                             <StackPanel Margin="0,0,20,0">
                                 <TextBlock Text="Dictation key" />
                                 <TextBlock Style="{StaticResource Hint}" FontSize="12"
-                                           Text="Hold to dictate, quick-tap for hands-free. The key stops doing anything else." />
+                                           Text="Hold to dictate, quick-tap for hands-free. Left Alt keeps working in shortcuts; the other keys do nothing else." />
                             </StackPanel>
                         </DockPanel>
                         <Border Height="1" Background="{StaticResource Line}" />

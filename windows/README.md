@@ -32,12 +32,20 @@ Your data is kept.
 
 ## Using it
 
-- **Hold Right Ctrl** and speak, then release to insert the text.
-- **Quick-tap Right Ctrl** for hands-free dictation, and tap again or go silent to stop.
+- **Hold Left Alt** and speak, then release to insert the text.
+- **Quick-tap Left Alt** for hands-free dictation, and tap again or go silent to stop.
 - Say **"scratch that"** to cancel a dictation.
 - The text goes to whichever app is in front when you stop.
-- The dictation key can be changed to Right Alt or Caps Lock in Settings.
-  Whichever key you pick stops doing anything else while Murmur runs.
+- **Retype a word Murmur got wrong** and it learns the spelling.
+  Fix a misheard name in the text field within a minute of dictating it, and Murmur adds it to the dictionary and writes it correctly from then on.
+  Only names and jargon are learned, never ordinary words, and only in fields whose text Windows lets Murmur read (not terminals).
+
+Left Alt keeps working in shortcuts.
+Alt+Tab, Alt+F4, Alt+click and every other combination behave as before, because a dictation only starts once Left Alt has been held alone for a quarter of a second.
+The one thing it no longer does is open a window's menu bar when pressed alone; Right Alt and F10 still do that.
+
+The dictation key can be changed to Right Ctrl, Right Alt or Caps Lock in Settings.
+Those keys start recording the instant they go down, and stop doing anything else while Murmur runs.
 
 Cleanup, code words ("snake case user id"), spoken punctuation, lists, the personal dictionary and snippets work as on the Mac.
 `dictionary.json` uses the Mac app's format, so you can copy yours across.
@@ -49,7 +57,7 @@ Not ported yet:
 - Medium cleanup, Command Mode and Transforms.
   They use Apple Intelligence, which has no built-in Windows equivalent.
 - Head control.
-- Learning a correction when you retype a word, and reading names from the app on screen.
+- Reading names from the app on screen.
 - The scratchpad, the always-visible idle pill, the activity heatmap, the sync folder, and recordable extra shortcuts.
 - Ranked microphones and the Bluetooth headset rule.
   Windows has one microphone setting: the Windows default, or one you pick.
@@ -76,6 +84,8 @@ Everything Murmur stores is in the `data` folder beside `Murmur.exe`: the speech
 - **"No sound detected":** the chosen microphone is delivering silence.
   Pick another one in Murmur's Settings; virtual devices (VR headsets, game streaming) are often the Windows default.
 - **Holding the key does nothing in one window:** that window runs as administrator, see above.
+- **A retyped word was not learned:** the fix has to stay put for a second and a half, the new spelling must be a word the Windows spell checker does not know, and it must sound like what was heard.
+  `data\murmur.log` says so when a field's text could not be read.
 - **Anything else:** `data\murmur.log` records each dictation and every error.
 
 ## Development

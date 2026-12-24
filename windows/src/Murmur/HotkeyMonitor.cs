@@ -8,24 +8,33 @@ namespace Murmur;
 /// thread takes too long to answer, and the UI thread stalls at exactly the
 /// wrong moments (model warm-up, opening the microphone).
 ///
-/// The key is swallowed, so it belongs to Murmur alone. That is what keeps
-/// Caps Lock from toggling and a lone Right Alt from opening a window's menu.
+/// Right Ctrl, Right Alt and Caps Lock are swallowed, so they belong to Murmur
+/// alone. That is what keeps Caps Lock from toggling.
+///
+/// Left Alt is shared: apps still get it, so Alt+Tab and every other shortcut
+/// work as before. Another key or a mouse button during the hold is reported
+/// as a chord, which tells the app the press was a shortcut, not a dictation.
 public sealed class HotkeyMonitor : IDisposable
 {
-    /// Both are raised on the hook thread; keep handlers to a dispatcher post.
+    /// All three are raised on the hook thread; keep handlers to a dispatcher post.
     public event Action? KeyDown;
     public event Action? KeyUp;
+    /// The shared key was joined by another key or a mouse button. At most once a press.
+    public event Action? Chord;
 
-    private volatile int key = Native.VK_RCONTROL;
-    private readonly Native.HookProc callback;  // held so the GC cannot collect the delegate
-    private IntPtr hook;
+    private volatile int key = Native.VK_LMENU;
+    private volatile bool shared = true;
+    private readonly Native.HookProc callback, mouseCallback;  // held so the GC cannot collect the delegates
+    private IntPtr hook, mouseHook;
     private uint threadId;
-    private bool isDown;
+    private volatile bool isDown;
+    private bool chorded;
     private long lastDownAt;
 
     public HotkeyMonitor()
     {
         callback = OnKey;
+        mouseCallback = OnMouse;
         var ready = new ManualResetEventSlim();
         new Thread(() =>
         {
@@ -41,20 +50,39 @@ public sealed class HotkeyMonitor : IDisposable
 
     public bool IsInstalled => hook != IntPtr.Zero;
 
-    public void Use(HotkeyChoice choice) => key = choice switch
+    /// Apps see this key too, so it can still be part of a shortcut.
+    public bool IsShared => shared;
+
+    public bool IsHeld => isDown;
+
+    public void Use(HotkeyChoice choice)
     {
-        HotkeyChoice.RightAlt => Native.VK_RMENU,
-        HotkeyChoice.CapsLock => Native.VK_CAPITAL,
-        _ => Native.VK_RCONTROL,
-    };
+        key = choice switch
+        {
+            HotkeyChoice.RightCtrl => Native.VK_RCONTROL,
+            HotkeyChoice.RightAlt => Native.VK_RMENU,
+            HotkeyChoice.CapsLock => Native.VK_CAPITAL,
+            _ => Native.VK_LMENU,
+        };
+        shared = choice == HotkeyChoice.LeftAlt;
+    }
 
     private IntPtr OnKey(int code, IntPtr wParam, IntPtr lParam)
     {
-        if (code < 0 || Marshal.ReadInt32(lParam) != key)
-            return Native.CallNextHookEx(hook, code, wParam, lParam);
+        if (code < 0) return Native.CallNextHookEx(hook, code, wParam, lParam);
+        var data = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(lParam);
+        // Murmur's own keys: the paste, and the release sent below.
+        if (data.dwExtraInfo == Native.OwnInput) return Native.CallNextHookEx(hook, code, wParam, lParam);
 
         var message = (int)wParam;
-        if (message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN)
+        var down = message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
+        if (data.vkCode != key)
+        {
+            if (down) JoinChord();
+            return Native.CallNextHookEx(hook, code, wParam, lParam);
+        }
+
+        if (down)
         {
             var now = Environment.TickCount64;
             // A held key repeats many times a second. A "down" long after the
@@ -64,18 +92,49 @@ public sealed class HotkeyMonitor : IDisposable
             if (!isDown)
             {
                 isDown = true;
+                chorded = false;
                 KeyDown?.Invoke();
+                if (shared)
+                {
+                    // Clicks and the wheel make a shortcut too (Alt+click, Alt+drag).
+                    mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, mouseCallback, Native.GetModuleHandle(null), 0);
+                    // Ctrl+Alt or Shift+Alt: already a shortcut.
+                    if (new[] { Native.VK_CONTROL, Native.VK_SHIFT, Native.VK_LWIN, Native.VK_RWIN }
+                        .Any(modifier => Native.GetAsyncKeyState(modifier) < 0)) JoinChord();
+                }
             }
         }
-        else if (message is Native.WM_KEYUP or Native.WM_SYSKEYUP)
+        else if (isDown)
         {
+            var alone = shared && !chorded;
             Release();
+            // Alt pressed and released alone moves the focus to the window's menu
+            // bar. So the app gets an unassigned key first, then the release.
+            if (alone && Native.Send(
+                    Native.Key(Native.VK_UNASSIGNED, up: false), Native.Key(Native.VK_UNASSIGNED, up: true),
+                    Native.Key((ushort)key, up: true, (ushort)Native.MapVirtualKey((uint)key, 0))))
+                return 1;
         }
-        return 1;
+        return shared ? Native.CallNextHookEx(hook, code, wParam, lParam) : 1;
+    }
+
+    private IntPtr OnMouse(int code, IntPtr wParam, IntPtr lParam)
+    {
+        if (code >= 0 && (int)wParam != Native.WM_MOUSEMOVE) JoinChord();
+        return Native.CallNextHookEx(mouseHook, code, wParam, lParam);
+    }
+
+    private void JoinChord()
+    {
+        if (!shared || !isDown || chorded) return;
+        chorded = true;
+        Chord?.Invoke();
     }
 
     private void Release()
     {
+        if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);
+        mouseHook = IntPtr.Zero;
         if (!isDown) return;
         isDown = false;
         KeyUp?.Invoke();
