@@ -51,6 +51,8 @@ See [Stable signing](#stable-signing-optional) if you plan to rebuild often.
 
 - **Hold fn** and speak, then release to insert the text.
 - **Quick-tap fn** for hands-free dictation, and tap again to stop.
+- Start in the middle of a sentence and the dictation fits in: spaces, lowercase first word, no stray period.
+  This works in the text box you started in; if you switch to another one while talking, the text goes in as spoken.
 - Say **"scratch that"** to cancel a dictation.
 - The text goes to whichever app is in front when you stop.
   The dictation bar shows that app's name and follows you if you switch apps while talking.

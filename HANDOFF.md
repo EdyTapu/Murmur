@@ -41,6 +41,9 @@ Pipeline: hotkey → record → transcribe → clean → insert → history.
   `ToggleShortcut` (same file) is the recorded keybind model: requires ⌘/⌥/⌃ or a function key, persists as JSON, renders "⌃⌥⇧⌘X" via UCKeyTranslate.
 - `AudioDevices` - CoreAudio enumeration of input-capable devices (UID + name; UIDs are the stable identity).
   The preferred mic (Settings → General) is applied in `AudioRecorder.prepare()` by setting `kAudioOutputUnitProperty_CurrentDevice` on the input node's audio unit; changing it tears down and reinstalls the tap because the input format can change, and waits for any in-flight dictation to finish. A disconnected preferred mic falls back to the system default with a log warning.
+- `CursorFit` - fits a dictation into the text around the cursor (spacing, first capital, final period).
+  `InsertionEngine.surroundings` reads that text when the dictation is inserted, only if the focused field is still the one the dictation started in.
+  Web fields go through text markers, because Chromium's `AXSelectedTextRange` does not count paragraph breaks that `AXValue` contains.
 - `AudioRecorder` - `AVAudioEngine` input tap, **pre-warmed at launch and kept alive** (defends against the VoiceInk empty-short-utterance race). Emits 16 kHz mono `[Float]` (the Sendable currency the transcriber actor needs). RMS-based voice detection drives hands-free silence auto-stop.
 - `Transcriber` (actor) - wraps FluidAudio `UnifiedAsrManager` (Parakeet Unified 0.6B, int8, ANE). Downloads ~600 MB models on first run to `~/Library/Application Support/FluidAudio/Models`, then warms the ANE graph. ~0.2s to transcribe 10s of audio locally.
   **Speech gate (2026-11-17):** `transcribe` first runs FluidAudio's Silero VAD and returns "" when the peak speech probability is under `Transcriber.speechThreshold` (0.5).

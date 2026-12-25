@@ -41,6 +41,8 @@ final class AppController: ObservableObject {
     /// Set when the dictation key went down with ⌃ held: the speech is an instruction, not text.
     private var commandMode = false
     private var screenText: Task<String, Never>?
+    /// The text field that was focused when the user started talking.
+    private var startField: AXUIElement?
 
     /// Hold shorter than this = "tap" → hands-free; longer = push-to-talk.
     private let tapThreshold: TimeInterval = 0.35
@@ -392,6 +394,38 @@ final class AppController: ObservableObject {
         }
         startPartialsLoop()
         startSilenceWatch()
+        rememberStartField()
+    }
+
+    /// Only the field the dictation started in is matched to its surrounding
+    /// text; one the user switched to while talking gets the text as spoken.
+    private func rememberStartField() {
+        startField = nil
+        guard let pid = capturedContext?.appPID else { return }
+        Task { [weak self] in
+            // An Electron app takes a moment to expose its fields the first time.
+            for _ in 0..<5 {
+                guard let self, case .recording = self.state else { return }
+                if let field = self.insertion.focusedField(pid: pid) {
+                    self.startField = field
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func fitToCursor(_ text: String, screenTerms: [String]) -> String {
+        guard let startField, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let field = insertion.focusedField(pid: pid), CFEqual(field, startField),
+            let around = insertion.surroundings(of: field)
+        else {
+            log.info("Not fitted to the cursor: another field, or its text is unreadable")
+            return text
+        }
+        log.info("Fitting to the cursor, mid-sentence: \(CursorFit.isMidSentence(around.before), privacy: .public)")
+        let keep = dictionary.terms.map(\.canonical) + dictionary.snippets.map(\.expansion) + screenTerms
+        return CursorFit.fit(text, into: around, keep: keep, isKnownWord: Self.isKnownWord)
     }
 
     /// Aim the dictation at the app in front: its name on the bar, its tone,
@@ -589,6 +623,7 @@ final class AppController: ObservableObject {
             return
         }
 
+        text = fitToCursor(text, screenTerms: screenTerms)
         await deliver(text, raw: raw, context: context, duration: duration, learn: true)
     }
 
@@ -600,7 +635,7 @@ final class AppController: ObservableObject {
         history.add(
             HistoryEntry(
                 rawText: raw,
-                finalText: text,
+                finalText: text.trimmingCharacters(in: .whitespaces),
                 appName: context.appName,
                 appBundleID: context.appBundleID,
                 outcome: outcome.historyLabel,
@@ -615,7 +650,7 @@ final class AppController: ObservableObject {
                     read: { [insertion] in insertion.stringValue(of: $0) })
             }
             playSound("Pop")
-            hud.showResult(success: true, message: resultPreview(text))
+            hud.showResult(success: true, message: resultPreview(text.trimmingCharacters(in: .whitespaces)))
         } else {
             // Nothing is ever lost: leave it on the clipboard too.
             NSPasteboard.general.clearContents()
