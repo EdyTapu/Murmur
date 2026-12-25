@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import Foundation
 import CoreAudio
@@ -175,10 +176,88 @@ extension AudioRecorderTests {
     }
 }
 
+extension AudioRecorderTests {
+    /// Murmur's own recording must not pass for a call: it would then never
+    /// move the input off a headset it opened itself.
+    @Test func ownRecordingIsListedButOnlyBluetoothCounts() async throws {
+        guard let input = AudioDevices.defaultInputDeviceID(),
+            let uid = AudioDevices.inputDevices().first(where: { AudioDevices.deviceID(forUID: $0.uid) == input }),
+            uid.transport != .bluetooth
+        else { return }
+        let engine = AVAudioEngine()
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { _, _ in }
+        try engine.start()
+        defer { engine.stop() }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(AudioDevices.recordingPIDs().contains(getpid()))
+        #expect(!AudioDevices.headsetIsInCall(ownPID: 0), "only a Bluetooth headset is left alone")
+    }
+
+    /// Dictating during a FaceTime call on a Bluetooth headset: the dictation
+    /// records from the headset without killing the call, and the headphones are
+    /// muted only while dictating. Needs a connected Bluetooth headset; the
+    /// "call" is an engine on its microphone.
+    @Test func dictationDuringACallRecordsFromTheHeadsetAndOnlyPausesItsSound() async throws {
+        guard let original = AudioDevices.defaultInputDeviceID(),
+            let headset = AudioDevices.inputDevices().first(where: { $0.transport == .bluetooth })
+                .flatMap({ AudioDevices.deviceID(forUID: $0.uid) })
+        else { return }  // needs a Bluetooth headset
+        defer { _ = AudioDevices.setDefaultInput(original) }
+        guard AudioDevices.setDefaultInput(headset) else { return }
+        try await Task.sleep(for: .milliseconds(1500))
+
+        let call = AVAudioEngine()
+        call.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { _, _ in }
+        try call.start()
+        defer { call.stop() }
+        try await Task.sleep(for: .milliseconds(2500))  // the headset switches to its call profile
+
+        #expect(AudioDevices.headsetIsInCall(ownPID: 0), "seen from another app, this is a call")
+        #expect(AudioDevices.recordingPIDs().contains(getpid()))
+
+        let recorder = AudioRecorder()
+        await recorder.warmUp()
+        let muter = OutputMuter()
+        let failed = Flag()
+        recorder.startCollecting(onEngineFailure: { failed.set() })
+        await muter.mute()
+        let output = try #require(AudioDevices.defaultOutputDeviceID())
+        #expect(isMuted(output) == true, "the call's sound pauses while dictating")
+        // Long enough to pass the moment a headset that changes profile kills the engine (measured at 2.4 s).
+        try await Task.sleep(for: .milliseconds(4000))
+        let samples = recorder.stopCollecting()
+        await muter.restore()
+        #expect(isMuted(output) == false, "and comes back when the dictation ends")
+        #expect(!failed.value)
+        #expect(samples.count > 16_000 * 3, "the whole dictation is recorded from the headset")
+    }
+
+    private func isMuted(_ device: AudioDeviceID) -> Bool? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute, mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain)
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr else { return nil }
+        return value != 0
+    }
+}
+
 private extension AudioDevices {
     static func setDefaultOutput(_ device: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var value = device
+        return AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil,
+            UInt32(MemoryLayout<AudioDeviceID>.size), &value) == noErr
+    }
+
+    static func setDefaultInput(_ device: AudioDeviceID) -> Bool {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         var value = device

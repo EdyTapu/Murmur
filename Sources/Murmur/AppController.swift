@@ -69,7 +69,7 @@ final class AppController: ObservableObject {
         log.info("Launch: mic authorizationStatus=\(rawStatus.rawValue, privacy: .public), axTrusted=\(self.axTrusted, privacy: .public)")
         refreshMicStatus()
         // Before the engine first opens a microphone: never a Bluetooth headset's.
-        AudioDevices.enforcePreferredInput()
+        selectMicrophone()
         if micGranted {
             Task { await recorder.warmUp() }
         }
@@ -158,6 +158,26 @@ final class AppController: ObservableObject {
     private var shortcutIDs: [UInt32] = []
     private var micChangeTask: Task<Void, Never>?
     private var micRefreshRequested = false
+    private var callEndTask: Task<Void, Never>?
+
+    /// Move the Mac's input to the microphone Murmur should use. A call on a
+    /// Bluetooth headset keeps its microphone; no device change announces the
+    /// end of a call, so watch for it and move the input then. Otherwise the
+    /// next dictation would put the headphones back into their call profile.
+    private func selectMicrophone() {
+        callEndTask?.cancel()
+        AudioDevices.enforcePreferredInput()
+        guard AudioDevices.headsetIsInCall() else { return }
+        log.notice("A call is using the Bluetooth headset; leaving the microphone alone until it ends")
+        callEndTask = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: .seconds(2))
+                if Task.isCancelled { return }
+            } while AudioDevices.headsetIsInCall()
+            self?.log.notice("The call ended; choosing the microphone again")
+            self?.applyMicSelection()
+        }
+    }
 
     /// (Re-)register every user-recorded shortcut from Prefs.
     func restartShortcuts() {
@@ -205,7 +225,7 @@ final class AppController: ObservableObject {
                 if Task.isCancelled { return }
             }
             guard let self, !Task.isCancelled else { return }
-            AudioDevices.enforcePreferredInput()
+            self.selectMicrophone()
             // Only when something really changed: a rebuild can itself post a
             // configuration change, and an unconditional one would loop.
             guard self.micGranted, self.recorder.isStale || self.micRefreshRequested else { return }

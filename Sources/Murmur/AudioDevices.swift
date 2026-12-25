@@ -61,6 +61,7 @@ enum AudioDevices {
     @discardableResult
     static func enforcePreferredInput() -> Bool {
         let systemDefault = defaultInputDeviceID()
+        if headsetIsInCall() { return false }
         guard
             let chosen = chooseInput(
                 ranked: Prefs.micPriority.map(\.uid), connected: inputDevices(),
@@ -127,9 +128,53 @@ enum AudioDevices {
 
     // MARK: - Internals
 
-    private static func allDeviceIDs() -> [AudioDeviceID] {
+    /// True while another app (FaceTime, Zoom) records from the Bluetooth
+    /// headset that is the Mac's input. The headset is in its call profile
+    /// then, and moving the input away tears that down mid-call and silences
+    /// the headphones. Dictation records from the headset meanwhile.
+    /// `ownPID` is not another app; tests pass 0 to play the caller themselves.
+    static func headsetIsInCall(ownPID: pid_t = getpid()) -> Bool {
+        guard let input = defaultInputDeviceID(), transport(input) == .bluetooth, isRunningSomewhere(input)
+        else { return false }
+        // Which device each app records from is not checked: call apps can record
+        // through a private device of their own that wraps the headset.
+        return recordingPIDs().contains { $0 != ownPID }
+    }
+
+    /// The processes recording audio right now, this one included.
+    static func recordingPIDs() -> [pid_t] {
+        objectIDs(kAudioHardwarePropertyProcessObjectList).compactMap { process in
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyIsRunningInput,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain)
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(process, &address, 0, nil, &size, &running) == noErr, running != 0
+            else { return nil }
+            address.mSelector = kAudioProcessPropertyPID
+            var pid: pid_t = 0
+            size = UInt32(MemoryLayout<pid_t>.size)
+            return AudioObjectGetPropertyData(process, &address, 0, nil, &size, &pid) == noErr ? pid : nil
+        }
+    }
+
+    private static func isRunningSomewhere(_ device: AudioDeviceID) -> Bool {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDevices,
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var running: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &running) == noErr && running != 0
+    }
+
+    private static func allDeviceIDs() -> [AudioDeviceID] { objectIDs(kAudioHardwarePropertyDevices) }
+
+    /// One of the system object's lists (devices, processes).
+    private static func objectIDs(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
+        var address = AudioObjectPropertyAddress(
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain)
         var size: UInt32 = 0
@@ -138,14 +183,15 @@ enum AudioDevices {
                 AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr,
             size > 0
         else { return [] }
-        var devices = [AudioDeviceID](
-            repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        var objects = [AudioObjectID](
+            repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
         guard
             AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &devices)
+                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &objects)
                 == noErr
         else { return [] }
-        return devices
+        // The list can shrink between the two calls.
+        return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
     private static func transport(_ device: AudioDeviceID) -> AudioInputDevice.Transport {
