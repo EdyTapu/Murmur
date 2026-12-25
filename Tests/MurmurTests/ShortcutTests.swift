@@ -177,13 +177,27 @@ extension AudioRecorderTests {
 }
 
 extension AudioRecorderTests {
-    /// Dictating during a FaceTime call on a Bluetooth headset. Murmur used to
-    /// move the Mac's input off the headset mic, which tore down the call's
-    /// audio and left the headphones silent. Now the call keeps its headset,
-    /// the dictation records from it, and the headphones are muted only while
-    /// dictating. Needs a connected Bluetooth headset; the "call" is an engine
-    /// on its microphone.
-    @Test func dictationDuringACallKeepsTheHeadsetAndOnlyPausesItsSound() async throws {
+    /// Murmur's own recording must not pass for a call: it would then never
+    /// move the input off a headset it opened itself.
+    @Test func ownRecordingIsListedButOnlyBluetoothCounts() async throws {
+        guard let input = AudioDevices.defaultInputDeviceID(),
+            let uid = AudioDevices.inputDevices().first(where: { AudioDevices.deviceID(forUID: $0.uid) == input }),
+            uid.transport != .bluetooth
+        else { return }
+        let engine = AVAudioEngine()
+        engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { _, _ in }
+        try engine.start()
+        defer { engine.stop() }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(AudioDevices.recordingPIDs().contains(getpid()))
+        #expect(!AudioDevices.headsetIsInCall(ownPID: 0), "only a Bluetooth headset is left alone")
+    }
+
+    /// Dictating during a FaceTime call on a Bluetooth headset: the dictation
+    /// records from the headset without killing the call, and the headphones are
+    /// muted only while dictating. Needs a connected Bluetooth headset; the
+    /// "call" is an engine on its microphone.
+    @Test func dictationDuringACallRecordsFromTheHeadsetAndOnlyPausesItsSound() async throws {
         guard let original = AudioDevices.defaultInputDeviceID(),
             let headset = AudioDevices.inputDevices().first(where: { $0.transport == .bluetooth })
                 .flatMap({ AudioDevices.deviceID(forUID: $0.uid) })
@@ -193,19 +207,17 @@ extension AudioRecorderTests {
         try await Task.sleep(for: .milliseconds(1500))
 
         let call = AVAudioEngine()
-        let format = call.inputNode.outputFormat(forBus: 0)
-        call.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { _, _ in }
+        call.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { _, _ in }
         try call.start()
         defer { call.stop() }
         try await Task.sleep(for: .milliseconds(2500))  // the headset switches to its call profile
 
-        #expect(AudioDevices.isRunningSomewhere(headset))
-        #expect(!AudioDevices.enforcePreferredInput(), "the call keeps its headset microphone")
-        #expect(AudioDevices.defaultInputDeviceID() == headset)
+        #expect(AudioDevices.headsetIsInCall(ownPID: 0), "seen from another app, this is a call")
+        #expect(AudioDevices.recordingPIDs().contains(getpid()))
 
         let recorder = AudioRecorder()
         await recorder.warmUp()
-        let muter = await OutputMuter()
+        let muter = OutputMuter()
         let failed = Flag()
         recorder.startCollecting(onEngineFailure: { failed.set() })
         await muter.mute()
