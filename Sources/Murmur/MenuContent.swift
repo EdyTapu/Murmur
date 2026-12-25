@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuContent: View {
     @ObservedObject var controller: AppController
+    @AppStorage(PrefKey.whisperMode) private var whisperMode = false
 
     var body: some View {
         Group {
@@ -11,6 +12,7 @@ struct MenuContent: View {
                 controller.toggleHandsFree()
             }
             .disabled(!controller.isReady && !isRecording)
+            Toggle("Whisper Mode", isOn: $whisperMode)
             Button("Refresh Microphone") {
                 controller.refreshMicrophone()
             }

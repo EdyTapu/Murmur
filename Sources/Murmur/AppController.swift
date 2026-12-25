@@ -41,11 +41,23 @@ final class AppController: ObservableObject {
     /// Set when the dictation key went down with ⌃ held: the speech is an instruction, not text.
     private var commandMode = false
     private var screenText: Task<String, Never>?
+    /// The text field that was focused when the user started talking.
+    private var startField: AXUIElement?
+    /// The last text Murmur produced, before it was fitted to its surroundings.
+    private var lastText: String?
+    /// Where the last text landed, so a spoken edit can find it again.
+    private var lastInsertion: (text: String, field: AXUIElement, at: Date)?
+    /// A spoken edit applies to the last dictation this long after it landed.
+    private let editWindow: TimeInterval = 120
+    /// Registered only while the dictation key is held, so Page Up works otherwise.
+    private var pasteLastID: UInt32?
+    private var pasteOnRelease = false
 
     /// Hold shorter than this = "tap" → hands-free; longer = push-to-talk.
     private let tapThreshold: TimeInterval = 0.35
-    /// Hard cap on a single dictation session.
-    private let maxSessionSeconds: TimeInterval = 600
+    /// Hard cap on a push-to-talk hold, in case the key release is missed.
+    /// Hands-free has no cap: it runs until the user stops it.
+    private let maxHoldSeconds: TimeInterval = 600
 
     var isReady: Bool { micGranted && axTrusted && asrState == .ready }
 
@@ -315,6 +327,7 @@ final class AppController: ObservableObject {
         switch state {
         case .idle:
             keyDownAt = Date()
+            armPasteLast()
             commandMode = NSEvent.modifierFlags.contains(.control)
             beginRecording(handsFree: false)
         case .recording(handsFree: true):
@@ -327,16 +340,72 @@ final class AppController: ObservableObject {
     }
 
     private func hotkeyUp() {
+        if let pasteLastID { HotkeyCenter.shared.unregister(pasteLastID) }
+        pasteLastID = nil
+        if pasteOnRelease {
+            pasteOnRelease = false
+            pasteLast()
+            return
+        }
         guard case .recording(handsFree: false) = state, let downAt = keyDownAt else { return }
         let heldFor = Date().timeIntervalSince(downAt)
         keyDownAt = nil
         if heldFor < tapThreshold {
-            // Quick tap → switch to hands-free; stops on next press or silence.
+            // Quick tap → switch to hands-free; stops on next press (or silence, if turned on).
             state = .recording(handsFree: true)
             hud.show(.recording(handsFree: true))
         } else {
             finishRecording()
         }
+    }
+
+    // MARK: - Paste the last dictation (dictation key + ↑)
+
+    private func armPasteLast() {
+        guard pasteLastID == nil else { return }
+        let up = Prefs.hotkey.upArrow
+        pasteLastID = HotkeyCenter.shared.register(keyCode: up.keyCode, carbonModifiers: up.carbonModifiers) { [weak self] in
+            // Later than this the user is mid-dictation; never throw that away.
+            guard let self, case .recording(handsFree: false) = self.state,
+                let downAt = self.keyDownAt, Date().timeIntervalSince(downAt) < 2
+            else { return }
+            self.keyDownAt = nil
+            self.cancelRecording()
+            // Paste once the key is up, so it cannot combine with ⌘V.
+            self.pasteOnRelease = true
+        }
+    }
+
+    private func pasteLast() {
+        guard state == .idle else { return }
+        guard let text = lastText ?? history.entries.first?.finalText else {
+            hud.showResult(success: false, message: "No dictation to paste yet")
+            return
+        }
+        state = .finishing
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.state = .idle }
+            let context = self.insertion.captureContext()
+            let field = context.appPID.flatMap { self.insertion.focusedField(pid: $0) }
+            let fitted = self.fit(text, into: field, screenTerms: [])
+            let outcome = await self.insertion.insert(fitted, context: context)
+            if outcome.success { self.noteInsertion(fitted) }
+            self.hud.showResult(
+                success: outcome.success,
+                message: outcome.success ? self.resultPreview(fitted.trimmingCharacters(in: .whitespaces)) : "Couldn't paste here")
+        }
+    }
+
+    private func noteInsertion(_ text: String) {
+        let landed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !landed.isEmpty, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let field = insertion.focusedField(pid: pid)
+        else {
+            lastInsertion = nil
+            return
+        }
+        lastInsertion = (landed, field, Date())
     }
 
     // MARK: - Recording
@@ -391,6 +460,45 @@ final class AppController: ObservableObject {
         }
         startPartialsLoop()
         startSilenceWatch()
+        rememberStartField()
+    }
+
+    /// Only the field the dictation started in is matched to its surrounding
+    /// text; one the user switched to while talking gets the text as spoken.
+    private func rememberStartField() {
+        startField = nil
+        guard let pid = capturedContext?.appPID else { return }
+        Task { [weak self] in
+            // An Electron app takes a moment to expose its fields the first time.
+            for _ in 0..<5 {
+                guard let self, case .recording = self.state else { return }
+                if let field = self.insertion.focusedField(pid: pid) {
+                    self.startField = field
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func fitToCursor(_ text: String, screenTerms: [String]) -> String {
+        guard let startField, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let field = insertion.focusedField(pid: pid), CFEqual(field, startField)
+        else {
+            log.info("Not fitted to the cursor: the dictation started in another field")
+            return text
+        }
+        return fit(text, into: field, screenTerms: screenTerms)
+    }
+
+    private func fit(_ text: String, into field: AXUIElement?, screenTerms: [String]) -> String {
+        guard let field, let around = insertion.surroundings(of: field) else {
+            log.info("Not fitted to the cursor: the text around it is unreadable")
+            return text
+        }
+        log.info("Fitting to the cursor, mid-sentence: \(CursorFit.isMidSentence(around.before), privacy: .public)")
+        let keep = dictionary.terms.map(\.canonical) + dictionary.snippets.map(\.expansion) + screenTerms
+        return CursorFit.fit(text, into: around, keep: keep, isKnownWord: Self.isKnownWord)
     }
 
     /// Aim the dictation at the app in front: its name on the bar, its tone,
@@ -477,7 +585,7 @@ final class AppController: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, !Task.isCancelled else { return }
                 guard case .recording(let handsFree) = self.state else { return }
-                if Date().timeIntervalSince(startedAt) > self.maxSessionSeconds {
+                if !handsFree, Date().timeIntervalSince(startedAt) > self.maxHoldSeconds {
                     self.finishRecording()
                     return
                 }
@@ -588,7 +696,9 @@ final class AppController: ObservableObject {
             return
         }
 
-        await deliver(text, raw: raw, context: context, duration: duration, learn: true)
+        let fitted = fitToCursor(text, screenTerms: screenTerms)
+        await deliver(fitted, raw: raw, context: context, duration: duration, learn: true)
+        lastText = text
     }
 
     /// Insert `text`, record it, and report the outcome.
@@ -599,22 +709,24 @@ final class AppController: ObservableObject {
         history.add(
             HistoryEntry(
                 rawText: raw,
-                finalText: text,
+                finalText: text.trimmingCharacters(in: .whitespaces),
                 appName: context.appName,
                 appBundleID: context.appBundleID,
                 outcome: outcome.historyLabel,
                 duration: duration
             ))
         stats.record(text: text, seconds: duration, app: context.appName)
+        lastText = text
 
         if outcome.success {
+            noteInsertion(text)
             if learn {
                 corrections.watch(
                     inserted: text, in: insertion.focusedElement(),
                     read: { [insertion] in insertion.stringValue(of: $0) })
             }
             playSound("Pop")
-            hud.showResult(success: true, message: resultPreview(text))
+            hud.showResult(success: true, message: resultPreview(text.trimmingCharacters(in: .whitespaces)))
         } else {
             // Nothing is ever lost: leave it on the clipboard too.
             NSPasteboard.general.clearContents()
@@ -646,7 +758,57 @@ final class AppController: ObservableObject {
             hud.showResult(success: true, message: "Searching the web")
             return
         }
+        if selection == nil, !VoiceEdit.asksForNewText(rules.text) {
+            if await editLastDictation(rules.text, spoken: raw, context: context, duration: duration) { return }
+            if VoiceEdit.needsText(rules.text) {
+                hud.showResult(success: false, message: "Select the text to change first", autoHideAfter: 2.2)
+                return
+            }
+        }
         await rewrite(instruction: rules.text, selection: selection, spoken: raw, context: context, duration: duration)
+    }
+
+    /// Apply a spoken instruction to the dictation that just landed. False when
+    /// there is none to edit: too long ago, another field, or no longer there.
+    private func editLastDictation(
+        _ spokenInstruction: String, spoken: String, context: TargetContext, duration: Double
+    ) async -> Bool {
+        guard let last = lastInsertion, Date().timeIntervalSince(last.at) < editWindow,
+            let pid = context.appPID, let field = insertion.focusedField(pid: pid), CFEqual(field, last.field),
+            let value = insertion.stringValue(of: field), VoiceEdit.locate(last.text, in: value) != nil
+        else { return false }
+
+        // Same spellings as the dictation got, so "change Edie to …" finds "Edy".
+        let instruction = DictionaryStore.apply(spokenInstruction, terms: dictionary.terms, snippets: [])
+        var edited = VoiceEdit.apply(instruction, to: last.text)
+        if edited == nil {
+            guard LLMCleaner.isAvailable else {
+                hud.showResult(success: false, message: "This needs Apple Intelligence on this Mac", autoHideAfter: 2.2)
+                return true
+            }
+            hud.show(.polishing)
+            edited = await LLMCleaner.run(instruction: instruction, selection: last.text)
+        }
+        guard let edited else {
+            hud.showResult(success: false, message: "Couldn't do that")
+            return true
+        }
+        // The model can take seconds: only touch the field if it is still the one in use.
+        guard let now = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            let current = insertion.focusedField(pid: now), CFEqual(current, last.field),
+            await insertion.select(last.text, in: field)
+        else {
+            hud.showResult(success: false, message: "Couldn't find your last dictation", autoHideAfter: 2.2)
+            return true
+        }
+        if edited.isEmpty {
+            let deleted = insertion.deleteSelection()
+            lastInsertion = nil
+            hud.showResult(success: deleted, message: deleted ? "Deleted" : "Couldn't do that")
+        } else {
+            await deliver(edited, raw: spoken, context: context, duration: duration, learn: false)
+        }
+        return true
     }
 
     private func rewrite(

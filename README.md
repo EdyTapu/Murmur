@@ -52,8 +52,14 @@ See [Stable signing](#stable-signing-optional) if you plan to rebuild often.
 ## Using it
 
 - **Hold fn** and speak, then release to insert the text.
-- **Quick-tap fn** for hands-free dictation, and tap again or go silent to stop.
+- **Quick-tap fn** for hands-free dictation, and tap again to stop.
+- Start in the middle of a sentence and the dictation fits in: spaces, lowercase first word, no stray period.
+  This works in the text box you started in; if you switch to another one while talking, the text goes in as spoken.
 - Say **"scratch that"** to cancel a dictation.
+- Press **fn + ↑** to paste your last dictation again.
+- To fix what you just dictated, hold **⌃ + fn** and say "change Tuesday to Wednesday", "delete the word really" or "make it shorter".
+  This works for two minutes, in the same text box, with nothing selected.
+- **Whisper mode** (menu bar or Settings) picks up very quiet speech. Leave it off in noisy places.
 - The text goes to whichever app is in front when you stop.
   The dictation bar shows that app's name and follows you if you switch apps while talking.
 - Open the app (or click the menu bar icon) for the dashboard: history, scratchpad, personal dictionary, snippets, transforms, and settings.

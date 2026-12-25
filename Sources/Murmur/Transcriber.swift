@@ -66,11 +66,21 @@ actor Transcriber {
     /// Transcribe 16 kHz mono samples. Returns "" when the clip holds no speech.
     func transcribe(_ samples: [Float]) async throws -> String {
         guard state == .ready else { throw ASRError.notInitialized }
-        if let vad, let speech = try? await vad.process(samples).map(\.probability).max(),
+        if let vad, let speech = try? await vad.process(Prefs.whisperMode ? Self.boosted(samples) : samples).map(\.probability).max(),
             speech < Self.speechThreshold {
             log.info("No speech in clip (peak probability \(speech, privacy: .public)); skipping")
             return ""
         }
         return try await manager.transcribe(samples)
+    }
+
+    /// Whisper mode: raise a quiet clip to speaking level for the speech gate,
+    /// which scores very quiet whispers below its threshold. The transcriber
+    /// itself reads quiet audio just as well, so it gets the original.
+    static func boosted(_ samples: [Float]) -> [Float] {
+        let rms = (samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(max(1, samples.count))).squareRoot()
+        guard rms > 0 else { return samples }
+        let gain = min(100, max(1, 0.08 / rms))
+        return samples.map { tanhf($0 * gain) }
     }
 }

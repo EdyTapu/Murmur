@@ -30,6 +30,10 @@ final class AudioRecorder: @unchecked Sendable {
     /// RMS threshold above which a buffer counts as "voice" for silence auto-stop.
     static let voiceRMSThreshold: Float = 0.015
 
+    /// Whisper mode: how much quieter speech may be and still move the level meter and count as voice.
+    private static let whisperSensitivity: Float = 8
+    private var sensitivity: Float = 1
+
     private var idlePauseTask: Task<Void, Never>?
 
     /// The devices and input sample rate the tap was built for. When the Mac's
@@ -76,7 +80,9 @@ final class AudioRecorder: @unchecked Sendable {
             log.error("Input node has invalid format; is a microphone available?")
             return
         }
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { [weak self] buffer, _ in
+        // No explicit format: the microphone can change its rate after `format`
+        // was read, and AVFAudio throws (ending the app) on one that no longer matches.
+        input.installTap(onBus: 0, bufferSize: 2048, format: nil) { [weak self] buffer, _ in
             self?.handleTap(buffer)
         }
         tapInstalled = true
@@ -94,9 +100,18 @@ final class AudioRecorder: @unchecked Sendable {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+        Self.retire(engine)
         engine = AVAudioEngine()
         configurationChanged = false
         prepare()
+    }
+
+    deinit { Self.retire(engine) }
+
+    /// Free an engine only after a device change has settled: AVFAudio still has
+    /// blocks queued for it then, and they crash on an engine that is gone.
+    private static func retire(_ engine: AVAudioEngine) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { withExtendedLifetime(engine) {} }
     }
 
     /// Start over on the Mac's current devices and check that audio arrives.
@@ -162,6 +177,7 @@ final class AudioRecorder: @unchecked Sendable {
         peakLevel = 0
         loudestRMS = 0
         lastVoiceAt = .distantPast
+        sensitivity = Prefs.whisperMode ? Self.whisperSensitivity : 1
         collecting = true
         lock.unlock()
 
@@ -268,10 +284,10 @@ final class AudioRecorder: @unchecked Sendable {
 
         lock.lock()
         buffers.append(copy)
-        if rms > Self.voiceRMSThreshold { lastVoiceAt = Date() }
+        if rms * sensitivity > Self.voiceRMSThreshold { lastVoiceAt = Date() }
         loudestRMS = max(loudestRMS, rms)
         peakLevel = max(peakLevel * 0.7, rms)
-        let level = min(1.0, peakLevel * 18)
+        let level = min(1.0, peakLevel * 18 * sensitivity)
         let shouldPush = Date().timeIntervalSince(lastLevelPush) > 0.05
         if shouldPush { lastLevelPush = Date() }
         lock.unlock()
