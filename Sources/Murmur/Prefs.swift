@@ -206,7 +206,7 @@ struct Prefs {
         defaults.object(forKey: PrefKey.spokenPunctuation) as? Bool ?? true
     }
     static var silenceAutoStop: Bool {
-        defaults.object(forKey: PrefKey.silenceAutoStop) as? Bool ?? true
+        defaults.object(forKey: PrefKey.silenceAutoStop) as? Bool ?? false
     }
     static var silenceSeconds: Double {
         let v = defaults.double(forKey: PrefKey.silenceSeconds)

@@ -44,8 +44,9 @@ final class AppController: ObservableObject {
 
     /// Hold shorter than this = "tap" → hands-free; longer = push-to-talk.
     private let tapThreshold: TimeInterval = 0.35
-    /// Hard cap on a single dictation session.
-    private let maxSessionSeconds: TimeInterval = 600
+    /// Hard cap on a push-to-talk hold, in case the key release is missed.
+    /// Hands-free has no cap: it runs until the user stops it.
+    private let maxHoldSeconds: TimeInterval = 600
 
     var isReady: Bool { micGranted && axTrusted && asrState == .ready }
 
@@ -331,7 +332,7 @@ final class AppController: ObservableObject {
         let heldFor = Date().timeIntervalSince(downAt)
         keyDownAt = nil
         if heldFor < tapThreshold {
-            // Quick tap → switch to hands-free; stops on next press or silence.
+            // Quick tap → switch to hands-free; stops on next press (or silence, if turned on).
             state = .recording(handsFree: true)
             hud.show(.recording(handsFree: true))
         } else {
@@ -477,7 +478,7 @@ final class AppController: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(250))
                 guard let self, !Task.isCancelled else { return }
                 guard case .recording(let handsFree) = self.state else { return }
-                if Date().timeIntervalSince(startedAt) > self.maxSessionSeconds {
+                if !handsFree, Date().timeIntervalSince(startedAt) > self.maxHoldSeconds {
                     self.finishRecording()
                     return
                 }

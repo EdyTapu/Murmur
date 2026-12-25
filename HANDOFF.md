@@ -22,7 +22,7 @@ swift test                   # unit tests (rules cleaner, dictionary, history, L
 
 The app is a menu-bar item (waveform icon, `LSUIElement`, no Dock icon while the dashboard is closed).
 Use it: click into any text field, **hold fn** and speak, release to insert.
-**Quick-tap fn** for hands-free (tap again or go silent to stop).
+**Quick-tap fn** for hands-free (tap again to stop; stopping after silence is an off-by-default setting).
 Say **"scratch that"** to cancel a dictation.
 **Opening the app** (manual launch, or double-clicking Murmur.app while it runs) shows the Wispr-Flow-style dashboard window: Home (stats + recent dictations), History, Scratchpad, Dictionary, Snippets, Settings.
 The Dock icon appears while the dashboard is open and disappears when it closes; login-item launches stay quiet (no window).

@@ -50,7 +50,7 @@ See [Stable signing](#stable-signing-optional) if you plan to rebuild often.
 ## Using it
 
 - **Hold fn** and speak, then release to insert the text.
-- **Quick-tap fn** for hands-free dictation, and tap again or go silent to stop.
+- **Quick-tap fn** for hands-free dictation, and tap again to stop.
 - Say **"scratch that"** to cancel a dictation.
 - The text goes to whichever app is in front when you stop.
   The dictation bar shows that app's name and follows you if you switch apps while talking.

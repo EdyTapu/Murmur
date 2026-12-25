@@ -29,7 +29,7 @@ struct GeneralSettings: View {
     @ObservedObject var controller: AppController
     @AppStorage(PrefKey.hotkey) private var hotkey = HotkeyChoice.fn.rawValue
     @State private var micPriority = Prefs.micPriority
-    @AppStorage(PrefKey.silenceAutoStop) private var silenceAutoStop = true
+    @AppStorage(PrefKey.silenceAutoStop) private var silenceAutoStop = false
     @AppStorage(PrefKey.silenceSeconds) private var silenceSeconds = 2.5
     @AppStorage(PrefKey.soundFeedback) private var soundFeedback = true
     @AppStorage(PrefKey.muteWhileDictating) private var muteWhileDictating = true
