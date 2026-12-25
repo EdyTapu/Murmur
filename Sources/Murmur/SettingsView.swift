@@ -29,8 +29,9 @@ struct GeneralSettings: View {
     @ObservedObject var controller: AppController
     @AppStorage(PrefKey.hotkey) private var hotkey = HotkeyChoice.fn.rawValue
     @State private var micPriority = Prefs.micPriority
-    @AppStorage(PrefKey.silenceAutoStop) private var silenceAutoStop = true
+    @AppStorage(PrefKey.silenceAutoStop) private var silenceAutoStop = false
     @AppStorage(PrefKey.silenceSeconds) private var silenceSeconds = 2.5
+    @AppStorage(PrefKey.whisperMode) private var whisperMode = false
     @AppStorage(PrefKey.soundFeedback) private var soundFeedback = true
     @AppStorage(PrefKey.muteWhileDictating) private var muteWhileDictating = true
     @AppStorage(PrefKey.flowBarAlwaysVisible) private var flowBarAlwaysVisible = true
@@ -50,7 +51,7 @@ struct GeneralSettings: View {
             .onChange(of: hotkey) {
                 controller.restartHotkey()
             }
-            Text("Hold to talk; quick-tap for hands-free. Hold ⌃ as well for Command Mode: speak an instruction for the selected text, or say \u{201C}search for…\u{201D}.")
+            Text("Hold to talk; quick-tap for hands-free. Hold ⌃ as well for Command Mode: speak an instruction for the selected text, or say \u{201C}search for…\u{201D}. With nothing selected, it edits what you just dictated: \u{201C}change Tuesday to Wednesday\u{201D}.\nDictation key + ↑ pastes your last dictation again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -118,6 +119,8 @@ struct GeneralSettings: View {
                 }
             }
 
+            Toggle("Whisper mode", isOn: $whisperMode)
+                .help("Picks up very quiet speech. Turn it off in noisy places, where it can mistake noise for words.")
             Toggle("Sound feedback", isOn: $soundFeedback)
             Toggle("Mute other audio while dictating", isOn: $muteWhileDictating)
             Toggle("Keep the dictation bar on screen", isOn: $flowBarAlwaysVisible)

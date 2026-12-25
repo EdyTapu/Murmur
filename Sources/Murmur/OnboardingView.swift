@@ -43,6 +43,7 @@ struct OnboardingView: View {
                     Label("Hold \(Prefs.hotkey.label) and speak, release to insert", systemImage: "hand.point.up.left")
                     Label("Quick-tap \(Prefs.hotkey.label) for hands-free; tap again to stop", systemImage: "hands.and.sparkles")
                     Label("Say \u{201C}scratch that\u{201D} to cancel a dictation", systemImage: "arrow.uturn.backward")
+                    Label("Press \(Prefs.hotkey.label) + ↑ to paste your last dictation again", systemImage: "doc.on.clipboard")
                 }
                 .padding(6)
             }

@@ -1,0 +1,625 @@
+<Window x:Class="Murmur.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Murmur" Width="920" Height="640" MinWidth="780" MinHeight="500"
+        WindowStartupLocation="CenterScreen" Background="White" Icon="pack://application:,,,/Murmur.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13.5" Foreground="#1C1C22"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Ideal">
+    <Window.Resources>
+        <!-- Murmur's identity colours: the blue-to-violet of the waveform mark. -->
+        <Color x:Key="BrandBlue">#5AA2FF</Color>
+        <Color x:Key="BrandViolet">#A066FF</Color>
+        <LinearGradientBrush x:Key="BrandGradient" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="{StaticResource BrandBlue}" Offset="0" />
+            <GradientStop Color="{StaticResource BrandViolet}" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="Secondary" Color="#6B6B76" />
+        <SolidColorBrush x:Key="Tertiary" Color="#9A9AA5" />
+        <SolidColorBrush x:Key="Card" Color="#F4F4F7" />
+        <SolidColorBrush x:Key="Line" Color="#E4E4EA" />
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{StaticResource Secondary}" />
+        </Style>
+
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontFamily" Value="Segoe UI Variable Display, Segoe UI" />
+        </Style>
+
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Secondary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style x:Key="CardBorder" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource Card}" />
+            <Setter Property="CornerRadius" Value="14" />
+        </Style>
+
+        <!-- Sidebar entry. -->
+        <Style x:Key="Nav" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="Nav" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="7" Padding="10,7" Margin="0,1">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="Glyph" Text="{TemplateBinding Tag}" FontFamily="{StaticResource Icons}"
+                                           FontSize="15" Width="26" VerticalAlignment="Center"
+                                           Foreground="{StaticResource Secondary}" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="#E9E9EF" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="#E9E9EF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="#E1E1EA" />
+                                <Setter TargetName="Glyph" Property="Foreground" Value="#7B6CF6" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Dark pill button; "Quiet" below is its grey sibling. -->
+        <Style x:Key="Pill" TargetType="Button">
+            <Setter Property="Background" Value="#16161C" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="15,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="16"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Back" Property="Opacity" Value="0.82" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Back" Property="Opacity" Value="0.66" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Back" Property="Opacity" Value="0.35" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Pill}">
+            <Setter Property="Background" Value="#E6E6EC" />
+            <Setter Property="Foreground" Value="#1C1C22" />
+        </Style>
+        <!-- A bare icon that only shows a background on hover. -->
+        <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource Pill}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource Secondary}" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Padding" Value="8,6" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#DCDCE4" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Text field with a hint (its Tag) shown while empty. -->
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="9,6" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Edge" Background="White" BorderBrush="#D4D4DC" BorderThickness="1" CornerRadius="8">
+                            <Grid>
+                                <TextBlock x:Name="HintText" Text="{TemplateBinding Tag}" Foreground="{StaticResource Tertiary}"
+                                           Margin="{TemplateBinding Padding}" Padding="2,0" VerticalAlignment="Center"
+                                           IsHitTestVisible="False" Visibility="Collapsed" />
+                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Text" Value="">
+                                <Setter TargetName="HintText" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Edge" Property="BorderBrush" Value="#7B6CF6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Chip" TargetType="Border">
+            <Setter Property="Background" Value="#E4E4EB" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="8,1,8,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- One setting: its name and explanation on the left, the control on the right. -->
+        <Style x:Key="SettingName" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- Drop-down that matches the text fields. -->
+        <Style TargetType="ComboBox">
+            <Setter Property="Width" Value="250" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton Focusable="False" ClickMode="Press"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Edge" Background="White" BorderBrush="#D4D4DC" BorderThickness="1"
+                                                CornerRadius="8">
+                                            <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="10"
+                                                       Foreground="{StaticResource Secondary}" HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" Margin="0,1,11,0" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Edge" Property="BorderBrush" Value="#B4B4C2" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Edge" Property="BorderBrush" Value="#7B6CF6" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Chosen" IsHitTestVisible="False" Margin="11,6,30,7" VerticalAlignment="Center"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}">
+                                <ContentPresenter.Resources>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                    </Style>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
+                            <Popup IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True"
+                                   Focusable="False" PopupAnimation="Fade" HorizontalOffset="-10" VerticalOffset="4">
+                                <!-- The margin leaves room for the shadow. -->
+                                <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                        Background="White" BorderBrush="#D4D4DC" BorderThickness="1" CornerRadius="8"
+                                        Padding="4" Margin="10,0,10,14">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.16" />
+                                    </Border.Effect>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Chosen" Property="TextElement.Foreground" Value="#5B4BE0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Back" Background="Transparent" CornerRadius="6" Padding="9,6">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Back" Property="Background" Value="#EDEDF3" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Slim scroll bar: a thumb, and the track either side of it pages. -->
+        <Style x:Key="TrackPage" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="MinWidth" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="0,4">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TrackPage}" Command="ScrollBar.PageUpCommand" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TrackPage}" Command="ScrollBar.PageDownCommand" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb>
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="Grip" Background="#CACAD3" CornerRadius="3" Margin="3,0" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Grip" Property="Background" Value="#A9A9B6" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <BooleanToVisibilityConverter x:Key="Visible" />
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="200" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar -->
+        <Border Background="#F4F4F7" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+            <StackPanel Margin="12,18,12,12">
+                <StackPanel Orientation="Horizontal" Margin="8,0,0,18">
+                    <Image Source="pack://application:,,,/Murmur.ico" Width="26" Height="26"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Text="Murmur" FontSize="16" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontFamily="Segoe UI Variable Display, Segoe UI" />
+                </StackPanel>
+                <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="Home" Checked="Navigate" />
+                <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="History" Checked="Navigate" />
+                <TextBlock Text="PERSONALIZE" Style="{StaticResource SectionLabel}" Margin="10,18,0,6" />
+                <RadioButton x:Name="NavDictionary" Style="{StaticResource Nav}" Tag="&#xE82D;" Content="Dictionary" Checked="Navigate" />
+                <RadioButton x:Name="NavSnippets" Style="{StaticResource Nav}" Tag="&#xE945;" Content="Snippets" Checked="Navigate" />
+                <TextBlock Text="SYSTEM" Style="{StaticResource SectionLabel}" Margin="10,18,0,6" />
+                <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="Settings" Checked="Navigate" />
+            </StackPanel>
+        </Border>
+
+        <!-- Home -->
+        <ScrollViewer x:Name="HomePage" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <StackPanel Margin="28,24" MaxWidth="720">
+                <Border CornerRadius="14" BorderThickness="1" BorderBrush="#4DA066FF" Padding="18">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#2E5AA2FF" Offset="0" />
+                            <GradientStop Color="#2EA066FF" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StatusGlyph" Text="&#xE720;" FontFamily="{StaticResource Icons}" FontSize="26"
+                                   Foreground="{StaticResource BrandGradient}" VerticalAlignment="Center" Margin="2,0,16,0" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="StatusTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock x:Name="StatusDetail" Style="{StaticResource Hint}" Foreground="#55556A" Margin="0,2,0,0" />
+                        </StackPanel>
+                        <Button x:Name="HandsFreeButton" Grid.Column="2" Style="{StaticResource Pill}" Content="Start hands-free"
+                                Click="ToggleHandsFree" VerticalAlignment="Center" Margin="14,0,0,0" />
+                    </Grid>
+                </Border>
+
+                <UniformGrid Columns="4" Margin="-5,16,-5,0">
+                    <Border Style="{StaticResource CardBorder}" Margin="5,0" Padding="14">
+                        <StackPanel>
+                            <TextBlock x:Name="StatWeek" FontSize="26" FontWeight="Bold" />
+                            <TextBlock Text="Words this week" FontSize="12" Foreground="{StaticResource Secondary}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="5,0" Padding="14">
+                        <StackPanel>
+                            <TextBlock x:Name="StatSpeed" FontSize="26" FontWeight="Bold" />
+                            <TextBlock Text="Words per minute" FontSize="12" Foreground="{StaticResource Secondary}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="5,0" Padding="14">
+                        <StackPanel>
+                            <TextBlock x:Name="StatStreak" FontSize="26" FontWeight="Bold" />
+                            <TextBlock Text="Day streak" FontSize="12" Foreground="{StaticResource Secondary}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="5,0" Padding="14">
+                        <StackPanel>
+                            <TextBlock x:Name="StatCount" FontSize="26" FontWeight="Bold" />
+                            <TextBlock Text="Dictations" FontSize="12" Foreground="{StaticResource Secondary}" />
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <TextBlock Text="RECENT DICTATIONS" Style="{StaticResource SectionLabel}" Margin="2,24,0,8" />
+                <TextBlock x:Name="RecentEmpty" Style="{StaticResource Hint}" Margin="2,4,0,0" />
+                <Border x:Name="RecentCard" Style="{StaticResource CardBorder}" Padding="16,4">
+                    <ItemsControl x:Name="RecentList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{StaticResource Line}" BorderThickness="{Binding Divider}" Padding="0,9">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="72" />
+                                            <ColumnDefinition />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Time}" FontSize="12" Foreground="{StaticResource Tertiary}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Line}" TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                        <Border Grid.Column="2" Style="{StaticResource Chip}" Margin="12,0,0,0" MaxWidth="170"
+                                                Visibility="{Binding HasApp, Converter={StaticResource Visible}}">
+                                            <TextBlock Text="{Binding App}" FontSize="12" Foreground="{StaticResource Secondary}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- History -->
+        <DockPanel x:Name="HistoryPage" Grid.Column="1" Margin="28,24,0,0" Visibility="Collapsed">
+            <Grid DockPanel.Dock="Top" Margin="0,0,28,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="HistorySearch" Tag="Search dictations…" TextChanged="RefreshHistory" />
+                <Button Grid.Column="1" Style="{StaticResource Quiet}" Content="Clear history" Click="ClearHistory" Margin="10,0,0,0" />
+            </Grid>
+            <TextBlock x:Name="HistoryEmpty" DockPanel.Dock="Top" Style="{StaticResource Hint}" Margin="2,4,28,0" />
+            <ItemsControl x:Name="HistoryList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.CanContentScroll="True" Focusable="False">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <ItemsPresenter Margin="0,0,28,20" />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CardBorder}" CornerRadius="10" Padding="14,10,8,10" Margin="0,0,0,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <TextBlock Text="{Binding When}" FontSize="12" Foreground="{StaticResource Tertiary}"
+                                                   VerticalAlignment="Center" />
+                                        <Border Style="{StaticResource Chip}" Margin="10,0,0,0"
+                                                Visibility="{Binding HasApp, Converter={StaticResource Visible}}">
+                                            <TextBlock Text="{Binding App}" FontSize="12" Foreground="{StaticResource Secondary}" />
+                                        </Border>
+                                        <TextBlock Text="{Binding Problem}" FontSize="12" Foreground="#C2410C" Margin="10,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Grid.Column="1" Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="Copy"
+                                        Click="CopyEntry" VerticalAlignment="Top" Margin="8,0,0,0" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </DockPanel>
+
+        <!-- Dictionary -->
+        <ScrollViewer x:Name="DictionaryPage" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False"
+                      Visibility="Collapsed">
+            <StackPanel Margin="28,24" MaxWidth="720">
+                <TextBlock Text="Dictionary" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,16"
+                           Text="Names and jargon Murmur gets wrong. Whenever it hears one of the misheard forms, it writes your spelling instead." />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="TermSpelling" Tag="Correct spelling" />
+                    <TextBox x:Name="TermAliases" Grid.Column="1" Tag="Heard as, separated by commas" Margin="8,0,0,0"
+                             KeyDown="SubmitOnEnter" />
+                    <Button Grid.Column="2" Style="{StaticResource Pill}" Content="Add" Click="AddTerm" Margin="8,0,0,0" />
+                </Grid>
+                <TextBlock x:Name="TermsEmpty" Style="{StaticResource Hint}" Margin="2,18,0,0"
+                           Text="No words yet. Add a name Murmur keeps misspelling." />
+                <ItemsControl x:Name="TermList" Margin="0,16,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource CardBorder}" CornerRadius="10" Padding="14,8,8,8" Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Canonical}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Heard}" Foreground="{StaticResource Secondary}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove"
+                                            Click="RemoveTerm" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Snippets -->
+        <ScrollViewer x:Name="SnippetsPage" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False"
+                      Visibility="Collapsed">
+            <StackPanel Margin="28,24" MaxWidth="720">
+                <TextBlock Text="Snippets" Style="{StaticResource PageTitle}" />
+                <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,16"
+                           Text="Say a short phrase on its own and Murmur types the longer text for you, like an email address or a sign-off." />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="200" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SnippetTrigger" Tag="When I say" />
+                    <TextBox x:Name="SnippetExpansion" Grid.Column="1" Tag="Type this" Margin="8,0,0,0" KeyDown="SubmitOnEnter" />
+                    <Button Grid.Column="2" Style="{StaticResource Pill}" Content="Add" Click="AddSnippet" Margin="8,0,0,0" />
+                </Grid>
+                <TextBlock x:Name="SnippetsEmpty" Style="{StaticResource Hint}" Margin="2,18,0,0"
+                           Text="No snippets yet. Try &#x201C;insert my email&#x201D;." />
+                <ItemsControl x:Name="SnippetList" Margin="0,16,0,0">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource CardBorder}" CornerRadius="10" Padding="14,8,8,8" Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Trigger}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Expansion}" Foreground="{StaticResource Secondary}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="Remove"
+                                            Click="RemoveSnippet" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Settings -->
+        <ScrollViewer x:Name="SettingsPage" Grid.Column="1" VerticalScrollBarVisibility="Auto" Focusable="False"
+                      Visibility="Collapsed">
+            <StackPanel Margin="28,24" MaxWidth="720">
+                <TextBlock Text="Settings" Style="{StaticResource PageTitle}" />
+
+                <TextBlock Text="DICTATION" Style="{StaticResource SectionLabel}" Margin="2,20,0,8" />
+                <Border Style="{StaticResource CardBorder}" Padding="16,6">
+                    <StackPanel>
+                        <DockPanel Margin="0,8">
+                            <ComboBox x:Name="HotkeyBox" DockPanel.Dock="Right" SelectionChanged="SettingChanged" />
+                            <StackPanel Margin="0,0,20,0">
+                                <TextBlock Text="Dictation key" />
+                                <TextBlock Style="{StaticResource Hint}" FontSize="12"
+                                           Text="Hold to dictate, quick-tap for hands-free. Left Alt keeps working in shortcuts; the other keys do nothing else." />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <DockPanel Margin="0,8">
+                            <ComboBox x:Name="MicBox" DockPanel.Dock="Right" DisplayMemberPath="Name"
+                                      SelectionChanged="SettingChanged" DropDownOpened="LoadMicrophones" />
+                            <TextBlock Text="Microphone" Style="{StaticResource SettingName}" />
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <DockPanel Margin="0,8">
+                            <ComboBox x:Name="SilenceBox" DockPanel.Dock="Right" SelectionChanged="SettingChanged" />
+                            <TextBlock Text="Hands-free stops after" Style="{StaticResource SettingName}" />
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <CheckBox x:Name="MuteBox" Content="Mute other audio while dictating" Margin="0,10" Click="SettingChanged" />
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <CheckBox x:Name="SoundBox" Content="Play a sound when dictation starts and ends" Margin="0,10"
+                                  Click="SettingChanged" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="CLEANUP" Style="{StaticResource SectionLabel}" Margin="2,20,0,8" />
+                <Border Style="{StaticResource CardBorder}" Padding="16,6">
+                    <StackPanel>
+                        <DockPanel Margin="0,8">
+                            <ComboBox x:Name="CleanupBox" DockPanel.Dock="Right" SelectionChanged="SettingChanged" />
+                            <StackPanel Margin="0,0,20,0">
+                                <TextBlock Text="Cleanup level" />
+                                <TextBlock Style="{StaticResource Hint}" FontSize="12"
+                                           Text="Light removes filler words, keeps only your correction, and formats lists and code names." />
+                            </StackPanel>
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <CheckBox x:Name="PunctuationBox" Margin="0,10" Click="SettingChanged"
+                                  Content="Spoken punctuation (&#x201C;question mark&#x201D;, &#x201C;open quote&#x201D;, &#x201C;comma&#x201D;)" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="SYSTEM" Style="{StaticResource SectionLabel}" Margin="2,20,0,8" />
+                <Border Style="{StaticResource CardBorder}" Padding="16,6">
+                    <StackPanel>
+                        <CheckBox x:Name="StartupBox" Content="Launch Murmur when I sign in" Margin="0,10" Click="StartupChanged" />
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <DockPanel Margin="0,8">
+                            <ComboBox x:Name="RetentionBox" DockPanel.Dock="Right" SelectionChanged="SettingChanged" />
+                            <TextBlock Text="History" Style="{StaticResource SettingName}" />
+                        </DockPanel>
+                        <Border Height="1" Background="{StaticResource Line}" />
+                        <DockPanel Margin="0,8">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="Open folder" Click="OpenDataFolder" />
+                            <StackPanel Margin="0,0,20,0">
+                                <TextBlock Text="Your data" />
+                                <TextBlock Style="{StaticResource Hint}" FontSize="12"
+                                           Text="History, dictionary, settings and the speech model are plain files on this PC. Audio is never saved or uploaded." />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
