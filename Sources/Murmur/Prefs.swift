@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 
@@ -26,6 +27,7 @@ enum PrefKey {
     static let clipboardRestoreDelay = "clipboardRestoreDelay"
     static let preferAXInsertion = "preferAXInsertion"
     static let soundFeedback = "soundFeedback"
+    static let whisperMode = "whisperMode"
     static let onboardingDone = "onboardingDone"
     static let gazeBlinkClick = "gazeBlinkClick"
     static let gazePuckerClick = "gazePuckerClick"
@@ -67,6 +69,15 @@ enum HotkeyChoice: String, CaseIterable, Identifiable {
         case .fn: return 63
         case .rightCommand: return 54
         case .rightOption: return 61
+        }
+    }
+
+    /// What this key plus ↑ arrives as; the keyboard itself turns fn+↑ into Page Up.
+    var upArrow: (keyCode: UInt32, carbonModifiers: UInt32) {
+        switch self {
+        case .fn: return (UInt32(kVK_PageUp), 0)
+        case .rightCommand: return (UInt32(kVK_UpArrow), UInt32(cmdKey))
+        case .rightOption: return (UInt32(kVK_UpArrow), UInt32(optionKey))
         }
     }
 
@@ -205,6 +216,8 @@ struct Prefs {
     static var spokenPunctuation: Bool {
         defaults.object(forKey: PrefKey.spokenPunctuation) as? Bool ?? true
     }
+    /// Listen for quiet speech. Off by default: it also makes noise more likely to pass for speech.
+    static var whisperMode: Bool { defaults.bool(forKey: PrefKey.whisperMode) }
     static var silenceAutoStop: Bool {
         defaults.object(forKey: PrefKey.silenceAutoStop) as? Bool ?? false
     }

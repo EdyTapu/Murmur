@@ -41,6 +41,10 @@ Pipeline: hotkey → record → transcribe → clean → insert → history.
   `ToggleShortcut` (same file) is the recorded keybind model: requires ⌘/⌥/⌃ or a function key, persists as JSON, renders "⌃⌥⇧⌘X" via UCKeyTranslate.
 - `AudioDevices` - CoreAudio enumeration of input-capable devices (UID + name; UIDs are the stable identity).
   The preferred mic (Settings → General) is applied in `AudioRecorder.prepare()` by setting `kAudioOutputUnitProperty_CurrentDevice` on the input node's audio unit; changing it tears down and reinstalls the tap because the input format can change, and waits for any in-flight dictation to finish. A disconnected preferred mic falls back to the system default with a log warning.
+- `VoiceEdit` - spoken fixes to the last dictation in Command Mode with nothing selected: plain change/delete is done on the text, anything else by the on-device model.
+  `InsertionEngine.select` must see the app confirm the exact selection before anything is replaced.
+- Paste last (dictation key + ↑) is a Carbon hotkey registered only while the dictation key is down, because fn+↑ arrives as Page Up.
+- Whisper mode boosts only what the speech gate and level meter see; Parakeet reads quiet audio equally well unboosted (measured).
 - `CursorFit` - fits a dictation into the text around the cursor (spacing, first capital, final period).
   `InsertionEngine.surroundings` reads that text when the dictation is inserted, only if the focused field is still the one the dictation started in.
   Web fields go through text markers, because Chromium's `AXSelectedTextRange` does not count paragraph breaks that `AXValue` contains.
@@ -154,7 +158,6 @@ tccutil reset Microphone com.alessio.murmur
 
 ## Known follow-ups (not yet done)
 
-- **Whisper-mode gain**: research flagged quiet/whispered dictation as a Wispr feature. Would apply an input-gain/AGC boost in `AudioRecorder.samples16k`. Deferred because it needs audible verification.
 - **App icon**: currently uses the SF Symbol `waveform` for the menu bar; no custom `.icns` app icon yet.
 - **Auto-learning dictionary**: the dictionary is manual; the plan's "suggest entries from words you re-correct in history" is not wired up.
 - **Streaming partials** re-transcribe the whole buffer each tick (fine for short dictations; the offline 15s model is not a true streaming encoder). For very long hands-free sessions, switch to `StreamingUnifiedAsrManager`.

@@ -194,6 +194,46 @@ final class InsertionEngine {
             before: text.substring(to: range.location), after: text.substring(from: range.location + range.length))
     }
 
+    /// Select `text` in `field`, the occurrence closest before the cursor.
+    /// True only when the app confirms exactly that text is selected; the
+    /// selection is put back otherwise, so nothing else can be overwritten.
+    func select(_ text: String, in field: AXUIElement) async -> Bool {
+        let cursor = surroundings(of: field)?.before.utf16.count
+        guard let value = stringValue(of: field), value.utf16.count < 200_000,
+            let found = VoiceEdit.locate(text, in: value, before: cursor ?? .max)
+        else { return false }
+        func flat(_ s: String) -> String { s.filter { !$0.isNewline }.replacingOccurrences(of: "\u{A0}", with: " ") }
+
+        let original = attribute(field, kAXSelectedTextRangeAttribute)
+        var current = CFRange()
+        if let original, CFGetTypeID(original) == AXValueGetTypeID() {
+            AXValueGetValue(original as! AXValue, .cfRange, &current)
+        }
+        // Chromium counts positions without the paragraph breaks its value
+        // contains; the cursor's own position tells which way this field counts.
+        let withBreaks = CFRange(location: found.location, length: found.length)
+        let withoutBreaks = CFRange(
+            location: flat((value as NSString).substring(to: found.location)).utf16.count, length: flat(text).utf16.count)
+        let skipsBreaks = cursor.map { $0 != current.location } ?? false
+        for var range in skipsBreaks ? [withoutBreaks, withBreaks] : [withBreaks, withoutBreaks] {
+            guard let target = AXValueCreate(.cfRange, &range),
+                AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, target) == .success
+            else { continue }
+            // Web apps apply it a moment later, more so on a busy Mac.
+            for _ in 0..<20 {
+                if let selected = attribute(field, kAXSelectedTextAttribute) as? String, flat(selected) == flat(text) {
+                    return true
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        if let original { AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, original) }
+        return false
+    }
+
+    /// Delete the current selection.
+    func deleteSelection() -> Bool { postKey(51) }
+
     /// Web text (Safari, Chromium, Electron) through text markers. Chromium's
     /// plain selection range skips paragraph breaks that its value contains,
     /// so in a chat composer it points at the wrong character.
@@ -281,14 +321,16 @@ final class InsertionEngine {
     }
 
     /// Press ⌘ + the key with this virtual key code (9 = V, 8 = C).
-    private func postCommandKey(_ key: CGKeyCode) -> Bool {
+    private func postCommandKey(_ key: CGKeyCode) -> Bool { postKey(key, flags: .maskCommand) }
+
+    private func postKey(_ key: CGKeyCode, flags: CGEventFlags = []) -> Bool {
         guard let source = CGEventSource(stateID: .combinedSessionState) else { return false }
         guard
             let keyDown = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
             let keyUp = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
         else { return false }
-        keyDown.flags = .maskCommand
-        keyUp.flags = .maskCommand
+        keyDown.flags = flags
+        keyUp.flags = flags
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
         return true
